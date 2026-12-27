@@ -66,6 +66,16 @@ func TestDialGuardAllowsLoopbackWhenOptedIn(t *testing.T) {
 	}
 }
 
+func TestNotifyTransportIgnoresEnvironmentProxy(t *testing.T) {
+	t.Setenv("HTTP_PROXY", "http://127.0.0.1:1")
+	t.Setenv("HTTPS_PROXY", "http://127.0.0.1:1")
+	t.Setenv("ALL_PROXY", "http://127.0.0.1:1")
+
+	if notifyTransport.Proxy != nil {
+		t.Fatal("通知 Transport 不应继承环境代理")
+	}
+}
+
 func TestIsBlockedDialIP(t *testing.T) {
 	blocked := []string{
 		"127.0.0.1", "127.1.2.3", "::1",

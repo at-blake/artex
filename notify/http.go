@@ -90,6 +90,10 @@ var notifyTransport = func() *http.Transport {
 		return &http.Transport{}
 	}
 	clone := t.Clone()
+	// Notification endpoints must be dialed directly. Keeping
+	// ProxyFromEnvironment would make the dial guard inspect the proxy address
+	// instead of the configured notification destination.
+	clone.Proxy = nil
 	clone.DialContext = (&net.Dialer{Timeout: 10 * time.Second, Control: blockInternalDial}).DialContext
 	return clone
 }()
