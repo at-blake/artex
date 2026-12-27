@@ -1,6 +1,7 @@
 package mcphttp
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -11,6 +12,37 @@ import (
 	"testing"
 	"time"
 )
+
+func TestReadSSEEndpointRejectsCrossOrigin(t *testing.T) {
+	tests := []struct {
+		name string
+		data string
+	}{
+		{name: "absolute host", data: "http://attacker.example/message"},
+		{name: "schemed cross-origin", data: "https://example.com/message"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := bufio.NewReader(strings.NewReader("event: endpoint\ndata: " + tt.data + "\n\n"))
+			_, err := readSSEEndpoint(r, "http://example.com/sse")
+			if err == nil {
+				t.Fatal("cross-origin SSE message endpoint should be rejected")
+			}
+		})
+	}
+}
+
+func TestRejectCrossOriginRedirect(t *testing.T) {
+	check := rejectCrossOriginRedirect("https://example.com/sse")
+	same, _ := http.NewRequest(http.MethodGet, "https://example.com/message", nil)
+	if err := check(same, []*http.Request{same}); err != nil {
+		t.Fatalf("same-origin redirect should be allowed: %v", err)
+	}
+	cross, _ := http.NewRequest(http.MethodGet, "https://attacker.example/message", nil)
+	if err := check(cross, []*http.Request{same}); err == nil {
+		t.Fatal("cross-origin redirect should be rejected")
+	}
+}
 
 func TestLegacySSEClientDiscoverAndCall(t *testing.T) {
 	var mu sync.Mutex

@@ -102,6 +102,7 @@ func New(ctx context.Context, server, url string, headers map[string]string, ins
 		return nil, err
 	}
 	hc := &http.Client{Timeout: 120 * time.Second}
+	hc.CheckRedirect = rejectCrossOriginRedirect(url)
 	if insecure {
 		hc.Transport = &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}
 	}
@@ -127,6 +128,7 @@ func NewSSE(ctx context.Context, server, sseURL string, headers map[string]strin
 		return nil, err
 	}
 	hc := &http.Client{} // the SSE stream is intentionally long-lived.
+	hc.CheckRedirect = rejectCrossOriginRedirect(sseURL)
 	if insecure {
 		hc.Transport = &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}
 	}
@@ -204,7 +206,57 @@ func readSSEEndpoint(r *bufio.Reader, base string) (string, error) {
 			}
 			candidate = b.ResolveReference(u).String()
 		}
+		endpointURL, err := url.Parse(candidate)
+		if err != nil {
+			return "", fmt.Errorf("mcp sse endpoint URL: %w", err)
+		}
+		baseURL, err := url.Parse(base)
+		if err != nil {
+			return "", fmt.Errorf("mcp sse base URL: %w", err)
+		}
+		if !sameOrigin(baseURL, endpointURL) {
+			return "", fmt.Errorf("mcp sse endpoint must share the configured server origin")
+		}
 		return candidate, nil
+	}
+}
+
+func sameOrigin(a, b *url.URL) bool {
+	if a == nil || b == nil {
+		return false
+	}
+	if !strings.EqualFold(a.Scheme, b.Scheme) || !strings.EqualFold(a.Hostname(), b.Hostname()) {
+		return false
+	}
+	return effectivePort(a) == effectivePort(b)
+}
+
+func effectivePort(u *url.URL) string {
+	if port := u.Port(); port != "" {
+		return port
+	}
+	switch strings.ToLower(u.Scheme) {
+	case "http":
+		return "80"
+	case "https":
+		return "443"
+	default:
+		return ""
+	}
+}
+
+func rejectCrossOriginRedirect(base string) func(*http.Request, []*http.Request) error {
+	baseURL, err := url.Parse(base)
+	if err != nil {
+		return func(*http.Request, []*http.Request) error {
+			return fmt.Errorf("invalid MCP base URL")
+		}
+	}
+	return func(req *http.Request, via []*http.Request) error {
+		if len(via) == 0 || !sameOrigin(baseURL, req.URL) {
+			return fmt.Errorf("mcp redirect must stay within the configured server origin")
+		}
+		return nil
 	}
 }
 

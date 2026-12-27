@@ -96,9 +96,16 @@ func (s *Server) chatUpload(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		dest := uniqueUploadPath(dir, name)
-		if err := saveUpload(hdr, dest); err != nil {
-			writeErr(w, 500, "保存失败: "+err.Error())
-			return
+		for i := 0; ; i++ {
+			if err := saveUpload(hdr, dest); err == nil {
+				break
+			} else if !os.IsExist(err) {
+				writeErr(w, 500, "保存失败: "+err.Error())
+				return
+			}
+			ext := filepath.Ext(name)
+			stem := strings.TrimSuffix(name, ext)
+			dest = filepath.Join(dir, fmt.Sprintf("%s-%d%s", stem, i+1, ext))
 		}
 		base := filepath.Base(dest)
 		out = append(out, chatAttachment{Name: base, Path: "uploads/" + base, Size: hdr.Size, Abs: dest})
