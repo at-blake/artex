@@ -256,7 +256,7 @@ func (s *Server) wsUpload(w http.ResponseWriter, r *http.Request) {
 		if !okd {
 			continue
 		}
-		if err := saveUpload(hdr, destAbs); err != nil {
+		if err := saveWorkspaceUpload(hdr, destAbs); err != nil {
 			writeErr(w, 500, err.Error())
 			return
 		}
@@ -290,6 +290,40 @@ func saveUploadReader(src io.Reader, dest string) error {
 		return closeErr
 	}
 	return nil
+}
+
+func saveWorkspaceUpload(hdr *multipart.FileHeader, dest string) error {
+	src, err := hdr.Open()
+	if err != nil {
+		return err
+	}
+	defer src.Close()
+	return saveWorkspaceUploadReader(src, dest)
+}
+
+func saveWorkspaceUploadReader(src io.Reader, dest string) error {
+	out, err := os.CreateTemp(filepath.Dir(dest), ".upload-*")
+	if err != nil {
+		return err
+	}
+	tempPath := out.Name()
+	defer os.Remove(tempPath)
+	_, copyErr := io.Copy(out, src)
+	closeErr := out.Close()
+	if copyErr != nil {
+		return copyErr
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	if info, err := os.Stat(dest); err == nil {
+		if err := os.Chmod(tempPath, info.Mode().Perm()); err != nil {
+			return err
+		}
+	} else if !os.IsNotExist(err) {
+		return err
+	}
+	return os.Rename(tempPath, dest)
 }
 
 // sanitizeFilename strips characters unsafe for a Content-Disposition filename token.

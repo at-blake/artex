@@ -69,3 +69,40 @@ func TestSaveUploadReaderRemovesPartialFile(t *testing.T) {
 		t.Fatalf("partial upload file should be removed, stat error = %v", statErr)
 	}
 }
+
+func TestSaveWorkspaceUploadReplacesExistingFile(t *testing.T) {
+	dir := t.TempDir()
+	dest := filepath.Join(dir, "report.txt")
+	if err := os.WriteFile(dest, []byte("original"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := saveWorkspaceUploadReader(bytes.NewReader([]byte("replacement")), dest); err != nil {
+		t.Fatalf("saveWorkspaceUpload failed: %v", err)
+	}
+	got, err := os.ReadFile(dest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "replacement" {
+		t.Fatalf("workspace upload was not replaced: %q", got)
+	}
+}
+
+func TestFailedWorkspaceUploadPreservesExistingFile(t *testing.T) {
+	dest := filepath.Join(t.TempDir(), "report.txt")
+	if err := os.WriteFile(dest, []byte("original"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := saveWorkspaceUploadReader(failingUploadReader{}, dest); err == nil {
+		t.Fatal("saveWorkspaceUploadReader should return the copy failure")
+	}
+	got, err := os.ReadFile(dest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "original" {
+		t.Fatalf("failed upload changed existing file: %q", got)
+	}
+}
