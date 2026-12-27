@@ -151,6 +151,72 @@ func TestUploadSkillZstdAndChineseNames(t *testing.T) {
 	}
 }
 
+func TestInstallSkillDirectoryRestoresPreviousSkillOnFailure(t *testing.T) {
+	dir := t.TempDir()
+	skillPath := filepath.Join(dir, "demo")
+	if err := os.Mkdir(skillPath, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	oldFile := filepath.Join(skillPath, "SKILL.md")
+	if err := os.WriteFile(oldFile, []byte("previous skill"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	err := installSkillDirectory(filepath.Join(dir, "missing-staged"), skillPath, true)
+	if err == nil {
+		t.Fatal("installSkillDirectory should fail for a missing staged directory")
+	}
+	got, err := os.ReadFile(oldFile)
+	if err != nil {
+		t.Fatalf("previous skill was not restored: %v", err)
+	}
+	if string(got) != "previous skill" {
+		t.Fatalf("previous skill contents changed: %q", got)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].Name() != "demo" {
+		t.Fatalf("unexpected leftover backup: %#v", entries)
+	}
+}
+
+func TestInstallSkillDirectoryReplacesExistingSkill(t *testing.T) {
+	dir := t.TempDir()
+	skillPath := filepath.Join(dir, "demo")
+	stagedPath := filepath.Join(dir, "staged")
+	if err := os.Mkdir(skillPath, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(skillPath, "old.txt"), []byte("old"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(stagedPath, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(stagedPath, "new.txt"), []byte("new"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := installSkillDirectory(stagedPath, skillPath, true); err != nil {
+		t.Fatalf("installSkillDirectory failed: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(skillPath, "old.txt")); !os.IsNotExist(err) {
+		t.Fatalf("old skill file still exists (stat error %v)", err)
+	}
+	if got, err := os.ReadFile(filepath.Join(skillPath, "new.txt")); err != nil || string(got) != "new" {
+		t.Fatalf("new skill file = %q, %v", got, err)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].Name() != "demo" {
+		t.Fatalf("unexpected leftover backup: %#v", entries)
+	}
+}
+
 // GBK-named entries (7-Zip / 资源管理器 on Chinese Windows) must be decoded rather
 // than rejected as invalid UTF-8 paths.
 func TestUploadSkillGBKNames(t *testing.T) {

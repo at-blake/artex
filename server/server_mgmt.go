@@ -1431,14 +1431,44 @@ func (s *Server) fsUploadSkill(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if overwrite {
-		_ = os.RemoveAll(skillPath)
-	}
-	if err := os.Rename(tmp, skillPath); err != nil {
+	if err := installSkillDirectory(tmp, skillPath, overwrite); err != nil {
 		writeErr(w, 500, "安装失败："+err.Error())
 		return
 	}
 	writeJSON(w, 201, map[string]any{"name": name, "files": entries})
+}
+
+func installSkillDirectory(stagedPath, skillPath string, overwrite bool) error {
+	if !overwrite {
+		return os.Rename(stagedPath, skillPath)
+	}
+
+	if _, err := os.Lstat(skillPath); os.IsNotExist(err) {
+		return os.Rename(stagedPath, skillPath)
+	} else if err != nil {
+		return err
+	}
+
+	backupPath, err := os.MkdirTemp(filepath.Dir(skillPath), ".backup-*")
+	if err != nil {
+		return err
+	}
+	if err := os.Remove(backupPath); err != nil {
+		return err
+	}
+	if err := os.Rename(skillPath, backupPath); err != nil {
+		return err
+	}
+	if err := os.Rename(stagedPath, skillPath); err != nil {
+		if restoreErr := os.Rename(backupPath, skillPath); restoreErr != nil {
+			return fmt.Errorf("%w (also failed to restore previous skill from %s: %v)", err, backupPath, restoreErr)
+		}
+		return fmt.Errorf("%w (previous skill restored)", err)
+	}
+	if err := os.RemoveAll(backupPath); err != nil {
+		return fmt.Errorf("skill installed, but failed to remove previous skill at %s: %w", backupPath, err)
+	}
+	return nil
 }
 
 // readZipEntry reads a single entry's bytes (capped). Takes the *zip.File rather than
